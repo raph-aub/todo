@@ -1,0 +1,1135 @@
+openapi: 3.0.3
+info:
+  title: Privacy-First Todo API
+  description: API for privacy-first, offline-capable todo application
+  version: 1.0.0
+  contact:
+    name: Todo API Support
+servers:
+  - url: http://localhost:3000/api
+    description: Development server
+  - url: https://api.todo-app.com/api
+    description: Production server
+
+paths:
+  # Authentication Endpoints
+  /auth/device:
+    post:
+      summary: Register or authenticate a device
+      description: Register a new device or authenticate an existing device for sync
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deviceId:
+                  type: string
+                  format: uuid
+                  description: Unique device identifier
+                deviceInfo:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      example: "iPhone 13"
+                    platform:
+                      type: string
+                      example: "iOS"
+                    version:
+                      type: string
+                      example: "16.0"
+              required:
+                - deviceId
+      responses:
+        "200":
+          description: Device authenticated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: JWT token for API access
+                  userId:
+                    type: string
+                    format: uuid
+                  expiresAt:
+                    type: string
+                    format: date-time
+        "400":
+          description: Invalid device information
+        "500":
+          description: Internal server error
+
+  # User Profile Endpoints
+  /profile:
+    get:
+      summary: Get user profile
+      description: Retrieve current user profile and settings
+      tags:
+        - User
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+        "404":
+          description: User not found
+
+    put:
+      summary: Update user profile
+      description: Update user settings and preferences
+      tags:
+        - User
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                settings:
+                  $ref: "#/components/schemas/UserSettings"
+      responses:
+        "200":
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Invalid input data
+        "401":
+          description: Unauthorized
+
+  # Category Endpoints
+  /categories:
+    get:
+      summary: Get all categories
+      description: Retrieve all categories for the authenticated user
+      tags:
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: includeDefault
+          in: query
+          schema:
+            type: boolean
+            default: true
+          description: Include default categories
+      responses:
+        "200":
+          description: Categories retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+        "401":
+          description: Unauthorized
+
+    post:
+      summary: Create a new category
+      description: Create a new task category
+      tags:
+        - Categories
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                emoji:
+                  type: string
+                  pattern: '^\\p{Emoji}$'
+                color:
+                  type: string
+                  pattern: "^#[0-9A-F]{6}$"
+                sortOrder:
+                  type: integer
+                  minimum: 0
+              required:
+                - name
+                - emoji
+                - color
+      responses:
+        "201":
+          description: Category created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          description: Invalid input data
+        "401":
+          description: Unauthorized
+
+  /categories/{categoryId}:
+    get:
+      summary: Get category by ID
+      description: Retrieve a specific category
+      tags:
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Category retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "401":
+          description: Unauthorized
+        "404":
+          description: Category not found
+
+    put:
+      summary: Update category
+      description: Update an existing category
+      tags:
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                emoji:
+                  type: string
+                color:
+                  type: string
+                  pattern: "^#[0-9A-F]{6}$"
+                sortOrder:
+                  type: integer
+                  minimum: 0
+      responses:
+        "200":
+          description: Category updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+        "400":
+          description: Invalid input data
+        "401":
+          description: Unauthorized
+        "404":
+          description: Category not found
+
+    delete:
+      summary: Delete category
+      description: Delete a category (tasks will be moved to default category)
+      tags:
+        - Categories
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Category deleted successfully
+        "401":
+          description: Unauthorized
+        "404":
+          description: Category not found
+        "409":
+          description: Cannot delete default category
+
+  # Task Endpoints
+  /tasks:
+    get:
+      summary: Get tasks with filtering
+      description: Retrieve tasks with optional filtering and pagination
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter by category
+        - name: isCompleted
+          in: query
+          schema:
+            type: boolean
+          description: Filter by completion status
+        - name: priority
+          in: query
+          schema:
+            type: string
+            enum: [low, medium, high]
+          description: Filter by priority
+        - name: dueDate
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Filter by due date
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: Search in title and description
+        - name: tags
+          in: query
+          schema:
+            type: string
+          description: Comma-separated list of tags
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, updatedAt, dueDate, priority, title]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        "200":
+          description: Tasks retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Task"
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      total:
+                        type: integer
+                      pages:
+                        type: integer
+        "400":
+          description: Invalid query parameters
+        "401":
+          description: Unauthorized
+
+    post:
+      summary: Create a new task
+      description: Create a new task
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 1000
+                categoryId:
+                  type: string
+                  format: uuid
+                priority:
+                  type: string
+                  enum: [low, medium, high]
+                  default: medium
+                estimatedMinutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 1440
+                energyLevel:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  default: 3
+                dueDate:
+                  type: string
+                  format: date-time
+                isRecurring:
+                  type: boolean
+                  default: false
+                recurringPattern:
+                  $ref: "#/components/schemas/RecurringPattern"
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 30
+                  maxItems: 10
+              required:
+                - title
+                - categoryId
+      responses:
+        "201":
+          description: Task created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          description: Invalid input data
+        "401":
+          description: Unauthorized
+
+  /tasks/{taskId}:
+    get:
+      summary: Get task by ID
+      description: Retrieve a specific task
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Task retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          description: Unauthorized
+        "404":
+          description: Task not found
+
+    put:
+      summary: Update task
+      description: Update an existing task
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 1000
+                categoryId:
+                  type: string
+                  format: uuid
+                priority:
+                  type: string
+                  enum: [low, medium, high]
+                estimatedMinutes:
+                  type: integer
+                  minimum: 1
+                  maximum: 1440
+                energyLevel:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                dueDate:
+                  type: string
+                  format: date-time
+                isCompleted:
+                  type: boolean
+                isRecurring:
+                  type: boolean
+                recurringPattern:
+                  $ref: "#/components/schemas/RecurringPattern"
+                tags:
+                  type: array
+                  items:
+                    type: string
+                    maxLength: 30
+                  maxItems: 10
+      responses:
+        "200":
+          description: Task updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          description: Invalid input data
+        "401":
+          description: Unauthorized
+        "404":
+          description: Task not found
+
+    delete:
+      summary: Delete task
+      description: Delete a task permanently
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Task deleted successfully
+        "401":
+          description: Unauthorized
+        "404":
+          description: Task not found
+
+  /tasks/{taskId}/complete:
+    post:
+      summary: Mark task as complete
+      description: Mark a task as completed with timestamp
+      tags:
+        - Tasks
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                actualMinutesSpent:
+                  type: integer
+                  minimum: 1
+                  description: Optional actual time spent on task
+      responses:
+        "200":
+          description: Task marked as complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          description: Unauthorized
+        "404":
+          description: Task not found
+        "409":
+          description: Task already completed
+
+  # Analytics Endpoints
+  /analytics/daily:
+    get:
+      summary: Get daily analytics
+      description: Retrieve daily productivity statistics
+      tags:
+        - Analytics
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Specific date (defaults to today)
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Start date for range query
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+          description: End date for range query
+      responses:
+        "200":
+          description: Daily analytics retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DailyStats"
+        "401":
+          description: Unauthorized
+
+  /analytics/capacity:
+    get:
+      summary: Check daily capacity
+      description: Check if daily time/energy limits are exceeded
+      tags:
+        - Analytics
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Date to check (defaults to today)
+      responses:
+        "200":
+          description: Capacity check completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    format: date
+                  totalEstimatedMinutes:
+                    type: integer
+                  totalEnergyPoints:
+                    type: integer
+                  maxDailyHours:
+                    type: integer
+                  maxDailyEnergy:
+                    type: integer
+                  exceedsTimeLimit:
+                    type: boolean
+                  exceedsEnergyLimit:
+                    type: boolean
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+        "401":
+          description: Unauthorized
+
+  # Sync Endpoints
+  /sync/status:
+    get:
+      summary: Get sync status
+      description: Get current synchronization status for device
+      tags:
+        - Sync
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Sync status retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lastSyncAt:
+                    type: string
+                    format: date-time
+                  pendingChanges:
+                    type: integer
+                  conflicts:
+                    type: integer
+                  isOnline:
+                    type: boolean
+        "401":
+          description: Unauthorized
+
+  /sync/pull:
+    post:
+      summary: Pull changes from server
+      description: Retrieve changes from server since last sync
+      tags:
+        - Sync
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lastSyncTimestamp:
+                  type: string
+                  format: date-time
+                deviceId:
+                  type: string
+                  format: uuid
+              required:
+                - lastSyncTimestamp
+                - deviceId
+      responses:
+        "200":
+          description: Changes retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SyncChange"
+                  conflicts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SyncConflict"
+                  newSyncTimestamp:
+                    type: string
+                    format: date-time
+        "401":
+          description: Unauthorized
+
+  /sync/push:
+    post:
+      summary: Push changes to server
+      description: Send local changes to server
+      tags:
+        - Sync
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                changes:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/SyncChange"
+                deviceId:
+                  type: string
+                  format: uuid
+              required:
+                - changes
+                - deviceId
+      responses:
+        "200":
+          description: Changes pushed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                  conflicts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SyncConflict"
+        "400":
+          description: Invalid change data
+        "401":
+          description: Unauthorized
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        deviceId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        settings:
+          $ref: "#/components/schemas/UserSettings"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lastSyncAt:
+          type: string
+          format: date-time
+
+    UserSettings:
+      type: object
+      properties:
+        theme:
+          type: string
+          enum: [light, dark, custom]
+        maxDailyHours:
+          type: integer
+          minimum: 1
+          maximum: 24
+        maxDailyEnergy:
+          type: integer
+          minimum: 1
+          maximum: 50
+        defaultCategoryId:
+          type: string
+          format: uuid
+        notificationsEnabled:
+          type: boolean
+        syncEnabled:
+          type: boolean
+        language:
+          type: string
+        customTheme:
+          type: object
+          properties:
+            primaryColor:
+              type: string
+              pattern: "^#[0-9A-F]{6}$"
+            backgroundColor:
+              type: string
+              pattern: "^#[0-9A-F]{6}$"
+            textColor:
+              type: string
+              pattern: "^#[0-9A-F]{6}$"
+            fontFamily:
+              type: string
+            fontSize:
+              type: string
+              enum: [small, medium, large]
+            backgroundImage:
+              type: string
+              format: uri
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        emoji:
+          type: string
+        color:
+          type: string
+          pattern: "^#[0-9A-F]{6}$"
+        isDefault:
+          type: boolean
+        sortOrder:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        syncStatus:
+          type: string
+          enum: [synced, pending, conflict]
+        version:
+          type: integer
+
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          type: string
+          enum: [low, medium, high]
+        estimatedMinutes:
+          type: integer
+        energyLevel:
+          type: integer
+          minimum: 1
+          maximum: 5
+        dueDate:
+          type: string
+          format: date-time
+        isCompleted:
+          type: boolean
+        completedAt:
+          type: string
+          format: date-time
+        isRecurring:
+          type: boolean
+        recurringPattern:
+          $ref: "#/components/schemas/RecurringPattern"
+        tags:
+          type: array
+          items:
+            type: string
+        position:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        syncStatus:
+          type: string
+          enum: [synced, pending, conflict]
+        version:
+          type: integer
+
+    RecurringPattern:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [daily, weekly, monthly, custom]
+        interval:
+          type: integer
+          minimum: 1
+        daysOfWeek:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+        dayOfMonth:
+          type: integer
+          minimum: 1
+          maximum: 31
+        endDate:
+          type: string
+          format: date-time
+
+    DailyStats:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        totalTasks:
+          type: integer
+        completedTasks:
+          type: integer
+        totalEstimatedMinutes:
+          type: integer
+        totalEnergyPoints:
+          type: integer
+        actualMinutesSpent:
+          type: integer
+        categoriesUsed:
+          type: array
+          items:
+            type: string
+            format: uuid
+        averageCompletionTime:
+          type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    SyncChange:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entityType:
+          type: string
+          enum: [task, category, user, analytics]
+        entityId:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [create, update, delete]
+        data:
+          type: object
+        timestamp:
+          type: string
+          format: date-time
+        version:
+          type: integer
+
+    SyncConflict:
+      type: object
+      properties:
+        entityId:
+          type: string
+          format: uuid
+        entityType:
+          type: string
+          enum: [task, category, user]
+        localVersion:
+          type: integer
+        remoteVersion:
+          type: integer
+        localData:
+          type: object
+        remoteData:
+          type: object
+        conflictFields:
+          type: array
+          items:
+            type: string
+        resolutionRequired:
+          type: boolean
+
+  responses:
+    UnauthorizedError:
+      description: Authentication information is missing or invalid
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Unauthorized"
+              message:
+                type: string
+                example: "Valid authentication token required"
+
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Validation Error"
+              details:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field:
+                      type: string
+                    message:
+                      type: string
+                    value:
+                      type: string
+
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: "Not Found"
+              message:
+                type: string
+                example: "Resource not found"

@@ -116,7 +116,7 @@ export class Task {
   @JoinColumn({ name: 'userId' })
   user!: User;
 
-  @ManyToOne(() => Category, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Category, { onDelete: 'NO ACTION' })
   @JoinColumn({ name: 'categoryId' })
   category!: Category;
 }

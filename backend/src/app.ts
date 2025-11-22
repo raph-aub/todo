@@ -1,6 +1,9 @@
+// Load environment variables FIRST before any other imports
+import { config } from 'dotenv';
+config();
+
 import compression from 'compression';
 import cors from 'cors';
-import { config } from 'dotenv';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
@@ -10,9 +13,6 @@ import 'reflect-metadata';
 import { checkDatabaseHealth, initializeDatabase } from './config/database';
 import { authMiddleware } from './middleware/auth';
 import { errorHandler } from './middleware/error';
-
-// Load environment variables
-config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
